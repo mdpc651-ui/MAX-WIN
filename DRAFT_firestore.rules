@@ -1,0 +1,932 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // Global Safety Net (Default Deny Catch-All)
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mdpc651@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function approxEqual(a, b) {
+      return a >= (b - 0.01) && a <= (b + 0.01);
+    }
+
+    function isValidBoundedNumberList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is number);
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (
+        arr.size() == 0 || (arr[0] is string && arr[0].size() <= 32)
+      );
+    }
+
+    function isValidStats(stats) {
+      return stats is map &&
+        stats.keys().hasAll([
+          'totalDeposited',
+          'totalWithdrawn',
+          'totalBet',
+          'totalWon',
+          'totalBonus',
+          'roundsPlayed'
+        ]) &&
+        stats.keys().hasOnly([
+          'totalDeposited',
+          'totalWithdrawn',
+          'totalBet',
+          'totalWon',
+          'totalBonus',
+          'roundsPlayed'
+        ]) &&
+        stats.totalDeposited is number && stats.totalDeposited >= 0 &&
+        stats.totalWithdrawn is number && stats.totalWithdrawn >= 0 &&
+        stats.totalBet is number && stats.totalBet >= 0 &&
+        stats.totalWon is number && stats.totalWon >= 0 &&
+        stats.totalBonus is number && stats.totalBonus >= 0 &&
+        stats.roundsPlayed is number && stats.roundsPlayed >= 0;
+    }
+
+    function chestBonusForTarget(target) {
+      return target == 1 ? 90 :
+        target == 2 ? 100 :
+        target == 3 ? 110 :
+        target == 5 ? 240 :
+        target == 10 ? 650 :
+        target == 15 ? 700 :
+        target == 20 ? 750 :
+        target == 30 ? 1600 :
+        target == 50 ? 3400 :
+        target == 75 ? 4500 :
+        target == 100 ? 4750 :
+        target == 150 ? 10000 :
+        target == 200 ? 10500 :
+        target == 300 ? 22000 :
+        target == 500 ? 46000 :
+        target == 750 ? 60000 :
+        target == 1000 ? 62500 :
+        target == 1500 ? 130000 :
+        target == 2000 ? 135000 :
+        target == 3000 ? 280000 : 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'uid',
+          'nickname',
+          'email',
+          'countryCode',
+          'phoneNumber',
+          'fullPhone',
+          'inviteCode',
+          'role',
+          'tier',
+          'balance',
+          'wagerRequired',
+          'turnover',
+          'claimedVipLevelBonuses',
+          'claimedVipMonthlyBonuses',
+          'claimedReferralTiers',
+          'referralCount',
+          'qualifiedReferralCount',
+          'stats',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'uid',
+          'nickname',
+          'email',
+          'countryCode',
+          'phoneNumber',
+          'fullPhone',
+          'inviteCode',
+          'invitedBy',
+          'invitedByUid',
+          'role',
+          'tier',
+          'balance',
+          'wagerRequired',
+          'turnover',
+          'claimedVipLevelBonuses',
+          'claimedVipMonthlyBonuses',
+          'claimedReferralTiers',
+          'referralCount',
+          'qualifiedReferralCount',
+          'notificationsReadAt',
+          'lastGiftCode',
+          'lastWithdrawId',
+          'lastChestTarget',
+          'stats',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid is string && data.uid.size() >= 8 && data.uid.size() <= 12 && data.uid.matches('^[0-9]{8,12}$') &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 && data.nickname.matches('^[a-zA-Z0-9_\\-. ]{2,24}$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 6 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 16 &&
+        data.fullPhone is string && data.fullPhone.size() <= 22 &&
+        data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]{4,24}$') &&
+        (!('invitedBy' in data) || data.invitedBy == null || (data.invitedBy is string && data.invitedBy.size() <= 24)) &&
+        (!('invitedByUid' in data) || data.invitedByUid == null || (data.invitedByUid is string && data.invitedByUid.size() <= 128)) &&
+        data.role == 'user' &&
+        data.tier in ['VIP0', 'VIP1', 'VIP2'] &&
+        data.balance is number && data.balance >= 0 &&
+        data.wagerRequired is number && data.wagerRequired >= 0 &&
+        data.turnover is number && data.turnover >= 0 &&
+        isValidBoundedNumberList(data.claimedVipLevelBonuses, 5) &&
+        isValidBoundedStringList(data.claimedVipMonthlyBonuses, 36) &&
+        isValidBoundedNumberList(data.claimedReferralTiers, 25) &&
+        data.referralCount is number && data.referralCount >= 0 &&
+        data.qualifiedReferralCount is number && data.qualifiedReferralCount >= 0 &&
+        (!('notificationsReadAt' in data) || data.notificationsReadAt == null || data.notificationsReadAt is timestamp || (data.notificationsReadAt is string && data.notificationsReadAt.size() <= 64)) &&
+        (!('lastGiftCode' in data) || (data.lastGiftCode is string && data.lastGiftCode.size() >= 4 && data.lastGiftCode.size() <= 24)) &&
+        (!('lastWithdrawId' in data) || (data.lastWithdrawId is string && data.lastWithdrawId.size() <= 128 && data.lastWithdrawId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
+        (!('lastChestTarget' in data) || data.lastChestTarget is number) &&
+        isValidStats(data.stats) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedAccount(data) {
+      return data.keys().hasAll(['userId', 'method', 'accountHolder', 'accountNumber', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'method', 'accountHolder', 'accountNumber', 'createdAt']) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.method in ['bkash', 'nagad', 'rocket', 'usdt'] &&
+        data.accountHolder is string && data.accountHolder.size() >= 2 && data.accountHolder.size() <= 40 && data.accountHolder.matches('^[a-zA-Z0-9_\\-. ]{2,40}$') &&
+        data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 48 && data.accountNumber.matches('^[a-zA-Z0-9+\\-_\\s]{5,48}$') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralCode(data) {
+      return data.keys().hasAll(['inviteCode', 'ownerUid', 'uid', 'createdAt']) &&
+        data.keys().hasOnly(['inviteCode', 'ownerUid', 'uid', 'createdAt']) &&
+        data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]{4,24}$') &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid is string && data.uid.size() >= 8 && data.uid.size() <= 12 && data.uid.matches('^[0-9]{8,12}$') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralMember(data) {
+      return data.keys().hasAll([
+          'memberUid',
+          'uid',
+          'nickname',
+          'referrerUid',
+          'referrerCode',
+          'totalDeposit',
+          'turnover',
+          'hasDeposited',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'memberUid',
+          'uid',
+          'nickname',
+          'referrerUid',
+          'referrerCode',
+          'totalDeposit',
+          'turnover',
+          'hasDeposited',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 && data.memberUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid is string && data.uid.size() >= 8 && data.uid.size() <= 12 && data.uid.matches('^[0-9]{8,12}$') &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 &&
+        data.referrerUid is string && data.referrerUid.size() >= 1 && data.referrerUid.size() <= 128 && data.referrerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.referrerCode is string && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 24 && data.referrerCode.matches('^[a-zA-Z0-9_\\-]{4,24}$') &&
+        data.totalDeposit is number && data.totalDeposit >= 0 &&
+        data.turnover is number && data.turnover >= 0 &&
+        data.hasDeposited is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepositOrder(data) {
+      return data.keys().hasAll([
+          'userId',
+          'uid',
+          'nickname',
+          'orderId',
+          'amount',
+          'bonusAmount',
+          'method',
+          'accountNumber',
+          'txId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'uid',
+          'nickname',
+          'orderId',
+          'amount',
+          'bonusAmount',
+          'method',
+          'accountNumber',
+          'txId',
+          'status',
+          'rejectReason',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid is string && data.uid.size() >= 8 && data.uid.size() <= 12 && data.uid.matches('^[0-9]{8,12}$') &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 &&
+        data.orderId is string && data.orderId.size() >= 6 && data.orderId.size() <= 32 && data.orderId.matches('^[A-Za-z0-9_\\-]{6,32}$') &&
+        data.amount is number && data.amount >= 100 && data.amount <= 500000 &&
+        data.bonusAmount is number && data.bonusAmount >= 0 &&
+        data.method in ['bkash', 'nagad', 'rocket', 'usdt'] &&
+        data.accountNumber is string && data.accountNumber.size() <= 64 &&
+        data.txId is string && data.txId.size() <= 40 &&
+        data.status in ['to_be_paid', 'pending', 'completed', 'rejected'] &&
+        (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawOrder(data) {
+      return data.keys().hasAll([
+          'userId',
+          'uid',
+          'nickname',
+          'orderId',
+          'amount',
+          'method',
+          'accountNumber',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'uid',
+          'nickname',
+          'orderId',
+          'amount',
+          'method',
+          'accountNumber',
+          'status',
+          'rejectReason',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid is string && data.uid.size() >= 8 && data.uid.size() <= 12 && data.uid.matches('^[0-9]{8,12}$') &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 &&
+        data.orderId is string && data.orderId.size() >= 6 && data.orderId.size() <= 32 && data.orderId.matches('^[A-Za-z0-9_\\-]{6,32}$') &&
+        data.amount is number && data.amount >= 100 && data.amount <= 500000 &&
+        data.method in ['bkash', 'nagad', 'rocket', 'usdt'] &&
+        data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 48 &&
+        data.status in ['pending', 'completed', 'rejected'] &&
+        (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll([
+          'userId',
+          'type',
+          'amount',
+          'balanceBefore',
+          'balanceAfter',
+          'referenceId',
+          'note',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'type',
+          'amount',
+          'balanceBefore',
+          'balanceAfter',
+          'referenceId',
+          'note',
+          'createdAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.type in [
+          'deposit_order',
+          'deposit_receipt',
+          'deposit_credit',
+          'deposit_rejected',
+          'withdraw_hold',
+          'withdraw_completed',
+          'withdraw_refund',
+          'game_bet',
+          'game_win',
+          'referral_chest',
+          'vip_level_bonus',
+          'vip_monthly_bonus',
+          'gift_redeem',
+          'admin_credit',
+          'admin_debit'
+        ] &&
+        data.amount is number &&
+        data.balanceBefore is number && data.balanceBefore >= 0 &&
+        data.balanceAfter is number && data.balanceAfter >= 0 &&
+        data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 64 &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGiftCode(data) {
+      return data.keys().hasAll(['code', 'bonusAmount', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'bonusAmount', 'active', 'createdAt', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9_\\-]{4,24}$') &&
+        data.bonusAmount is number && data.bonusAmount > 0 && data.bonusAmount <= 100000 &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGiftRedemption(data) {
+      return data.keys().hasAll(['userId', 'code', 'bonusAmount', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'code', 'bonusAmount', 'createdAt']) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9_\\-]{4,24}$') &&
+        data.bonusAmount is number && data.bonusAmount > 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralChestClaim(data) {
+      return data.keys().hasAll(['userId', 'targetCount', 'bonusAmount', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'targetCount', 'bonusAmount', 'createdAt']) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.targetCount is number && chestBonusForTarget(data.targetCount) > 0 &&
+        data.bonusAmount is number && data.bonusAmount == chestBonusForTarget(data.targetCount) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['paymentAccounts', 'telegramUrl', 'limits', 'updatedAt']) &&
+        data.keys().hasOnly(['paymentAccounts', 'telegramUrl', 'limits', 'updatedAt']) &&
+        data.paymentAccounts is map &&
+        data.paymentAccounts.keys().hasAll(['nagad', 'bkash', 'rocket', 'usdt']) &&
+        data.paymentAccounts.keys().hasOnly(['nagad', 'bkash', 'rocket', 'usdt']) &&
+        data.paymentAccounts.nagad is string && data.paymentAccounts.nagad.size() <= 64 &&
+        data.paymentAccounts.bkash is string && data.paymentAccounts.bkash.size() <= 64 &&
+        data.paymentAccounts.rocket is string && data.paymentAccounts.rocket.size() <= 64 &&
+        data.paymentAccounts.usdt is string && data.paymentAccounts.usdt.size() <= 80 &&
+        data.telegramUrl is string && data.telegramUrl.size() <= 240 && data.telegramUrl.matches('^https://.*$') &&
+        data.limits is map &&
+        data.limits.keys().hasAll(['minDeposit', 'maxDeposit', 'minWithdraw', 'maxWithdraw']) &&
+        data.limits.keys().hasOnly(['minDeposit', 'maxDeposit', 'minWithdraw', 'maxWithdraw']) &&
+        data.limits.minDeposit is number && data.limits.minDeposit >= 10 &&
+        data.limits.maxDeposit is number && data.limits.maxDeposit >= data.limits.minDeposit &&
+        data.limits.minWithdraw is number && data.limits.minWithdraw >= 10 &&
+        data.limits.maxWithdraw is number && data.limits.maxWithdraw >= data.limits.minWithdraw &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'action', 'note', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'action', 'targetUid', 'targetId', 'amount', 'note', 'createdAt']) &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 && data.actorUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+        (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        (!('amount' in data) || data.amount is number) &&
+        data.note is string && data.note.size() >= 1 && data.note.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. User Profiles (Strict PII Isolation: Owner or Admin Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow delete: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().role == 'user' &&
+        incoming().balance == 0 &&
+        incoming().wagerRequired == 0 &&
+        incoming().turnover == 0 &&
+        incoming().claimedVipLevelBonuses.size() == 0 &&
+        incoming().claimedVipMonthlyBonuses.size() == 0 &&
+        incoming().claimedReferralTiers.size() == 0 &&
+        incoming().referralCount == 0 &&
+        incoming().qualifiedReferralCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().invitedByUid == null || exists(/databases/$(database)/documents/users/$(incoming().invitedByUid)));
+
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().uid == existing().uid &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) && (
+              // Action: Edit Profile / Notifications Read
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'nickname',
+                  'countryCode',
+                  'phoneNumber',
+                  'fullPhone',
+                  'notificationsReadAt',
+                  'updatedAt'
+                ])
+              ) ||
+              // Action: Atomic Withdrawal Hold
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'balance',
+                  'lastWithdrawId',
+                  'stats',
+                  'updatedAt'
+                ]) &&
+                existing().wagerRequired == 0 &&
+                incoming().balance < existing().balance &&
+                incoming().balance >= 0 &&
+                'lastWithdrawId' in incoming() &&
+                existsAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawId)) &&
+                getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawId)).data.userId == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawId)).data.status == 'pending' &&
+                approxEqual(
+                  existing().balance - incoming().balance,
+                  getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawId)).data.amount
+                ) &&
+                incoming().stats.totalDeposited == existing().stats.totalDeposited &&
+                incoming().stats.totalBet == existing().stats.totalBet &&
+                incoming().stats.totalWon == existing().stats.totalWon &&
+                incoming().stats.totalBonus == existing().stats.totalBonus &&
+                incoming().stats.roundsPlayed == existing().stats.roundsPlayed
+              ) ||
+              // Action: Atomic Gift Code Redemption
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'balance',
+                  'wagerRequired',
+                  'lastGiftCode',
+                  'stats',
+                  'updatedAt'
+                ]) &&
+                'lastGiftCode' in incoming() &&
+                exists(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)) &&
+                get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.active == true &&
+                !exists(/databases/$(database)/documents/giftRedemptions/$(userId + '_' + incoming().lastGiftCode)) &&
+                existsAfter(/databases/$(database)/documents/giftRedemptions/$(userId + '_' + incoming().lastGiftCode)) &&
+                approxEqual(
+                  incoming().balance - existing().balance,
+                  get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.bonusAmount
+                ) &&
+                approxEqual(
+                  incoming().wagerRequired - existing().wagerRequired,
+                  get(/databases/$(database)/documents/giftCodes/$(incoming().lastGiftCode)).data.bonusAmount
+                ) &&
+                incoming().stats.totalDeposited == existing().stats.totalDeposited &&
+                incoming().stats.totalWithdrawn == existing().stats.totalWithdrawn &&
+                incoming().stats.totalBet == existing().stats.totalBet &&
+                incoming().stats.totalWon == existing().stats.totalWon &&
+                incoming().stats.roundsPlayed == existing().stats.roundsPlayed
+              ) ||
+              // Action: Claim VIP Level or Monthly Bonus
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'balance',
+                  'wagerRequired',
+                  'claimedVipLevelBonuses',
+                  'claimedVipMonthlyBonuses',
+                  'stats',
+                  'updatedAt'
+                ]) &&
+                (
+                  (
+                    approxEqual(incoming().balance - existing().balance, 30) &&
+                    existing().turnover >= 5000 &&
+                    !(1 in existing().claimedVipLevelBonuses) &&
+                    incoming().claimedVipLevelBonuses.size() == existing().claimedVipLevelBonuses.size() + 1 &&
+                    incoming().claimedVipMonthlyBonuses == existing().claimedVipMonthlyBonuses
+                  ) ||
+                  (
+                    approxEqual(incoming().balance - existing().balance, 100) &&
+                    existing().turnover >= 20000 &&
+                    !(2 in existing().claimedVipLevelBonuses) &&
+                    incoming().claimedVipLevelBonuses.size() == existing().claimedVipLevelBonuses.size() + 1 &&
+                    incoming().claimedVipMonthlyBonuses == existing().claimedVipMonthlyBonuses
+                  ) ||
+                  (
+                    approxEqual(incoming().balance - existing().balance, 80) &&
+                    existing().turnover >= 5000 &&
+                    incoming().claimedVipMonthlyBonuses.size() == existing().claimedVipMonthlyBonuses.size() + 1 &&
+                    incoming().claimedVipLevelBonuses == existing().claimedVipLevelBonuses
+                  ) ||
+                  (
+                    approxEqual(incoming().balance - existing().balance, 150) &&
+                    existing().turnover >= 20000 &&
+                    incoming().claimedVipMonthlyBonuses.size() == existing().claimedVipMonthlyBonuses.size() + 1 &&
+                    incoming().claimedVipLevelBonuses == existing().claimedVipLevelBonuses
+                  )
+                ) &&
+                approxEqual(incoming().wagerRequired - existing().wagerRequired, incoming().balance - existing().balance) &&
+                incoming().stats.totalDeposited == existing().stats.totalDeposited &&
+                incoming().stats.totalWithdrawn == existing().stats.totalWithdrawn &&
+                incoming().stats.totalBet == existing().stats.totalBet &&
+                incoming().stats.totalWon == existing().stats.totalWon &&
+                incoming().stats.roundsPlayed == existing().stats.roundsPlayed
+              ) ||
+              // Action: Atomic Referral Chest Claim
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'balance',
+                  'wagerRequired',
+                  'claimedReferralTiers',
+                  'lastChestTarget',
+                  'stats',
+                  'updatedAt'
+                ]) &&
+                'lastChestTarget' in incoming() &&
+                chestBonusForTarget(incoming().lastChestTarget) > 0 &&
+                existing().qualifiedReferralCount >= incoming().lastChestTarget &&
+                !(incoming().lastChestTarget in existing().claimedReferralTiers) &&
+                incoming().claimedReferralTiers.size() == existing().claimedReferralTiers.size() + 1 &&
+                existsAfter(/databases/$(database)/documents/referralChestClaims/$(userId + '_' + string(incoming().lastChestTarget))) &&
+                approxEqual(
+                  incoming().balance - existing().balance,
+                  chestBonusForTarget(incoming().lastChestTarget)
+                ) &&
+                approxEqual(
+                  incoming().wagerRequired - existing().wagerRequired,
+                  chestBonusForTarget(incoming().lastChestTarget)
+                ) &&
+                incoming().stats.totalDeposited == existing().stats.totalDeposited &&
+                incoming().stats.totalWithdrawn == existing().stats.totalWithdrawn &&
+                incoming().stats.totalBet == existing().stats.totalBet &&
+                incoming().stats.totalWon == existing().stats.totalWon &&
+                incoming().stats.roundsPlayed == existing().stats.roundsPlayed
+              )
+            )
+          )
+        );
+
+      // 2. Saved Withdrawal Accounts Subcollection (Master Gate via Parent /users/{userId})
+      match /savedAccounts/{accountId} {
+        allow get: if isValidId(userId) && isValidId(accountId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(accountId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isOwner(userId) &&
+          isValidSavedAccount(incoming()) &&
+          incoming().userId == userId &&
+          incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(accountId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isOwner(userId) &&
+          isValidSavedAccount(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['accountHolder']);
+        allow delete: if isValidId(userId) && isValidId(accountId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // 3. Referral Invite Code Registry (Non-PII Lookup Index)
+    match /referralCodes/{inviteCode} {
+      allow get: if isValidId(inviteCode) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(inviteCode) &&
+        isVerifiedUser() &&
+        isValidReferralCode(incoming()) &&
+        incoming().inviteCode == inviteCode &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // 4. Referral Members Summary (Scoped strictly to Referrer, Member, or Admin)
+    match /referrals/{memberUid} {
+      allow get: if isValidId(memberUid) && isVerifiedUser() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().memberUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().referrerUid == request.auth.uid ||
+        existing().memberUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(memberUid) &&
+        isOwner(memberUid) &&
+        isValidReferralMember(incoming()) &&
+        incoming().memberUid == request.auth.uid &&
+        incoming().totalDeposit == 0 &&
+        incoming().turnover == 0 &&
+        incoming().hasDeposited == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().referrerUid));
+      allow update: if isValidId(memberUid) &&
+        isValidReferralMember(incoming()) &&
+        incoming().memberUid == existing().memberUid &&
+        incoming().uid == existing().uid &&
+        incoming().referrerUid == existing().referrerUid &&
+        incoming().referrerCode == existing().referrerCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(memberUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 5. Deposits Collection
+    match /deposits/{depositId} {
+      allow get: if isValidId(depositId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(depositId) &&
+        isVerifiedUser() &&
+        isValidDepositOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().bonusAmount == 0 &&
+        incoming().status in ['to_be_paid', 'pending'] &&
+        (incoming().status == 'to_be_paid' || incoming().txId.size() >= 4) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(depositId) &&
+        isVerifiedUser() &&
+        isValidDepositOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().uid == existing().uid &&
+        incoming().orderId == existing().orderId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'to_be_paid' &&
+            incoming().status == 'pending' &&
+            incoming().txId.size() >= 4 &&
+            incoming().bonusAmount == existing().bonusAmount &&
+            incoming().method == existing().method &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'txId',
+              'accountNumber',
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 6. Withdrawals Collection (Terminal State Locked for Non-Admins)
+    match /withdrawals/{withdrawId} {
+      allow get: if isValidId(withdrawId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(withdrawId) &&
+        isVerifiedUser() &&
+        isValidWithdrawOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastWithdrawId == withdrawId &&
+        approxEqual(
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance -
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance,
+          incoming().amount
+        );
+      allow update: if isValidId(withdrawId) &&
+        isAdmin() &&
+        isValidWithdrawOrder(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status in ['completed', 'rejected'] &&
+        incoming().userId == existing().userId &&
+        incoming().uid == existing().uid &&
+        incoming().orderId == existing().orderId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 7. Balance Ledger (Strictly Append-Only)
+    match /balanceLedger/{entryId} {
+      allow get: if isValidId(entryId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(entryId) &&
+        isVerifiedUser() &&
+        isValidLedgerEntry(incoming()) &&
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().type in [
+              'deposit_order',
+              'deposit_receipt',
+              'withdraw_hold',
+              'gift_redeem',
+              'referral_chest',
+              'vip_level_bonus',
+              'vip_monthly_bonus'
+            ]
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // 8. Gift Codes (Publicly Checkable by Exact ID, Admin Managed)
+    match /giftCodes/{code} {
+      allow get: if isValidId(code) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(code) &&
+        isAdmin() &&
+        isValidGiftCode(incoming()) &&
+        incoming().code == code &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(code) &&
+        isAdmin() &&
+        isValidGiftCode(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(code) && isAdmin();
+    }
+
+    // 9. Gift Redemptions (Atomic One-Time Claim Guard)
+    match /giftRedemptions/{redemptionId} {
+      allow get: if isValidId(redemptionId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(redemptionId) &&
+        isVerifiedUser() &&
+        isValidGiftRedemption(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        redemptionId == (request.auth.uid + '_' + incoming().code) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/giftCodes/$(incoming().code)) &&
+        get(/databases/$(database)/documents/giftCodes/$(incoming().code)).data.active == true &&
+        incoming().bonusAmount == get(/databases/$(database)/documents/giftCodes/$(incoming().code)).data.bonusAmount &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastGiftCode == incoming().code;
+      allow update, delete: if false;
+    }
+
+    // 10. Referral Chest Claims (Atomic One-Time Claim Guard)
+    match /referralChestClaims/{claimId} {
+      allow get: if isValidId(claimId) && isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(claimId) &&
+        isVerifiedUser() &&
+        isValidReferralChestClaim(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        claimId == (request.auth.uid + '_' + string(incoming().targetCount)) &&
+        incoming().createdAt == request.time &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.qualifiedReferralCount >= incoming().targetCount &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastChestTarget == incoming().targetCount;
+      allow update, delete: if false;
+    }
+
+    // 11. Site Public Settings
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'public';
+      allow list: if isAdmin();
+      allow create, update: if isValidId(configId) &&
+        configId == 'public' &&
+        isAdmin() &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 12. Admin Registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isAdmin() &&
+        isValidAdminMember(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isAdmin() &&
+        isValidAdminMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // 13. Admin Audit Logs (Strictly Append-Only)
+    match /adminAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidAdminAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 14. Startup Connection Probe Doc
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, write: if false;
+    }
+  }
+}

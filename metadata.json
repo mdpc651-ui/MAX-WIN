@@ -1,0 +1,6 @@
+{
+  "name": "MAX WIN",
+  "description": "MAX WIN — Precision 3D member access, registration, and secure account portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

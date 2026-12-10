@@ -1,0 +1,834 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated MAX WIN member profile, wallet balances, turnover, and VIP state (owner and admin access only).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "8-digit numeric member display ID.",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Member display nickname.",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-. ]{2,24}$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "Phone country dialing code.",
+          "minLength": 2,
+          "maxLength": 6,
+          "pattern": "^\\+[0-9]{1,4}$"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Optional phone number digits.",
+          "minLength": 0,
+          "maxLength": 16,
+          "pattern": "^[0-9]{0,16}$"
+        },
+        "fullPhone": {
+          "type": "string",
+          "description": "Combined dialing code and phone digits or empty string.",
+          "minLength": 0,
+          "maxLength": 22
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Member unique referral invite code.",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]{4,24}$"
+        },
+        "invitedBy": {
+          "type": "string",
+          "description": "Referrer invite code if registered via referral.",
+          "maxLength": 24
+        },
+        "invitedByUid": {
+          "type": "string",
+          "description": "Referrer Firebase Auth UID if resolved.",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "description": "Strict non-privileged member role.",
+          "enum": ["user"]
+        },
+        "tier": {
+          "type": "string",
+          "description": "Computed VIP tier.",
+          "enum": ["VIP0", "VIP1", "VIP2"]
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current wallet balance in BDT."
+        },
+        "wagerRequired": {
+          "type": "number",
+          "description": "Remaining wager requirement in BDT before withdrawal."
+        },
+        "turnover": {
+          "type": "number",
+          "description": "Cumulative valid game turnover in BDT."
+        },
+        "claimedVipLevelBonuses": {
+          "type": "array",
+          "description": "Claimed VIP level bonus IDs (max 2)."
+        },
+        "claimedVipMonthlyBonuses": {
+          "type": "array",
+          "description": "Claimed VIP monthly bonus keys (max 24)."
+        },
+        "claimedReferralTiers": {
+          "type": "array",
+          "description": "Claimed referral chest target counts (max 20)."
+        },
+        "referralCount": {
+          "type": "number",
+          "description": "Cached count of invited members."
+        },
+        "qualifiedReferralCount": {
+          "type": "number",
+          "description": "Admin-verified count of invited members who completed at least one deposit."
+        },
+        "notificationsReadAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "notificationPermission": {
+          "type": "string",
+          "enum": ["granted", "denied", "default", "unsupported"]
+        },
+        "lastNotificationAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "lastGiftCode": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]{4,24}$"
+        },
+        "lastWithdrawId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastChestTarget": {
+          "type": "number"
+        },
+        "lastVipClaimKey": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^VIP[12]-[0-9]{4}-[0-9]{2}$"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Lifetime deposit, withdraw, bet, win, bonus, and rounds summary."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "uid",
+        "nickname",
+        "email",
+        "inviteCode",
+        "role",
+        "tier",
+        "balance",
+        "wagerRequired",
+        "turnover",
+        "claimedVipLevelBonuses",
+        "claimedVipMonthlyBonuses",
+        "claimedReferralTiers",
+        "referralCount",
+        "qualifiedReferralCount",
+        "stats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedWithdrawAccount": {
+      "title": "SavedWithdrawAccount",
+      "description": "User saved withdrawal wallet account stored under users/{userId}/savedAccounts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bkash", "nagad", "rocket", "usdt"]
+        },
+        "accountHolder": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-. ]{2,40}$"
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9+\\-_\\s]{5,48}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "method", "accountHolder", "accountNumber", "createdAt"]
+    },
+    "ReferralCodeIndex": {
+      "title": "ReferralCodeIndex",
+      "description": "Non-PII lookup index mapping an invite code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]{4,24}$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["inviteCode", "ownerUid", "uid", "createdAt"]
+    },
+    "ReferralMember": {
+      "title": "ReferralMember",
+      "description": "Non-PII referral relationship and performance summary readable by the referrer, member, or admin.",
+      "type": "object",
+      "properties": {
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "referrerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]{4,24}$"
+        },
+        "totalDeposit": {
+          "type": "number"
+        },
+        "turnover": {
+          "type": "number"
+        },
+        "hasDeposited": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "memberUid",
+        "uid",
+        "nickname",
+        "referrerUid",
+        "referrerCode",
+        "totalDeposit",
+        "turnover",
+        "hasDeposited",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DepositOrder": {
+      "title": "DepositOrder",
+      "description": "Member deposit request and verification status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_\\-]{6,32}$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "bonusAmount": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bkash", "nagad", "rocket", "usdt"]
+        },
+        "accountNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "txId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["to_be_paid", "pending", "completed", "rejected"]
+        },
+        "rejectReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "uid",
+        "nickname",
+        "orderId",
+        "amount",
+        "bonusAmount",
+        "method",
+        "accountNumber",
+        "txId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WithdrawOrder": {
+      "title": "WithdrawOrder",
+      "description": "Member withdrawal request held against user balance.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_\\-]{6,32}$"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bkash", "nagad", "rocket", "usdt"]
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 48
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed", "rejected"]
+        },
+        "rejectReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "uid",
+        "nickname",
+        "orderId",
+        "amount",
+        "method",
+        "accountNumber",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BalanceLedgerEntry": {
+      "title": "BalanceLedgerEntry",
+      "description": "Immutable financial wallet ledger record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "deposit_order",
+            "deposit_receipt",
+            "deposit_credit",
+            "deposit_rejected",
+            "withdraw_hold",
+            "withdraw_completed",
+            "withdraw_refund",
+            "game_bet",
+            "game_win",
+            "referral_chest",
+            "vip_level_bonus",
+            "vip_monthly_bonus",
+            "gift_redeem",
+            "admin_credit",
+            "admin_debit"
+          ]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "balanceBefore": {
+          "type": "number"
+        },
+        "balanceAfter": {
+          "type": "number"
+        },
+        "referenceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "type",
+        "amount",
+        "balanceBefore",
+        "balanceAfter",
+        "referenceId",
+        "note",
+        "createdAt"
+      ]
+    },
+    "GiftCode": {
+      "title": "GiftCode",
+      "description": "Admin-managed promotional gift redemption code.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]{4,24}$"
+        },
+        "bonusAmount": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "bonusAmount", "active", "createdAt", "updatedAt"]
+    },
+    "GiftRedemption": {
+      "title": "GiftRedemption",
+      "description": "Single-use per-user gift code redemption record (docId = {userId}_{code}).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]{4,24}$"
+        },
+        "bonusAmount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "code", "bonusAmount", "createdAt"]
+    },
+    "ReferralChestClaim": {
+      "title": "ReferralChestClaim",
+      "description": "Single-use referral treasure chest claim record (docId = {userId}_{targetCount}).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetCount": {
+          "type": "number"
+        },
+        "bonusAmount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "targetCount", "bonusAmount", "createdAt"]
+    },
+    "SitePublicSettings": {
+      "title": "SitePublicSettings",
+      "description": "Admin-configured payment account numbers, support URL, and transaction limits.",
+      "type": "object",
+      "properties": {
+        "paymentAccounts": {
+          "type": "object",
+          "description": "Agent account numbers for nagad, bkash, rocket, usdt."
+        },
+        "telegramUrl": {
+          "type": "string",
+          "maxLength": 240,
+          "pattern": "^https://.*$"
+        },
+        "limits": {
+          "type": "object",
+          "description": "Min/max deposit and withdrawal thresholds."
+        },
+        "notices": {
+          "type": "array",
+          "description": "Admin-managed homepage marquee notices."
+        },
+        "gameControls": {
+          "type": "object",
+          "description": "Admin-managed Coming Soon message and maintenance toggle."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["paymentAccounts", "telegramUrl", "limits", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Real mobile OS and in-app notification record per member or broadcast.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "fullPhone": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "withdraw", "bonus", "admin_message", "system"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "deliveredToDevice": {
+          "type": "boolean"
+        },
+        "permissionState": {
+          "type": "string",
+          "enum": ["granted", "denied", "default", "unsupported"]
+        },
+        "deviceTag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdByAdmin": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "body",
+        "type",
+        "read",
+        "deliveredToDevice",
+        "permissionState",
+        "createdByAdmin",
+        "createdAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Explicit Firestore admin role registry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "action", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member profiles, balances, and VIP progression (owner/admin only)."
+    },
+    "/users/{userId}/savedAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/SavedWithdrawAccount" },
+      "description": "Saved withdrawal wallets for a user (Master Gate checked against parent user document)."
+    },
+    "/referralCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/ReferralCodeIndex" },
+      "description": "Non-PII lookup mapping invite code to owner UID."
+    },
+    "/referrals/{memberUid}": {
+      "schema": { "$ref": "#/entities/ReferralMember" },
+      "description": "Non-PII referral relationship records scoped by referrerUid or memberUid."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositOrder" },
+      "description": "Deposit orders and receipts scoped by userId or admin."
+    },
+    "/withdrawals/{withdrawId}": {
+      "schema": { "$ref": "#/entities/WithdrawOrder" },
+      "description": "Withdrawal requests scoped by userId or admin."
+    },
+    "/balanceLedger/{entryId}": {
+      "schema": { "$ref": "#/entities/BalanceLedgerEntry" },
+      "description": "Immutable balance ledger entries scoped by userId or admin."
+    },
+    "/giftCodes/{code}": {
+      "schema": { "$ref": "#/entities/GiftCode" },
+      "description": "Promotional gift codes managed by admins and redeemed individually by code ID."
+    },
+    "/giftRedemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/GiftRedemption" },
+      "description": "Atomic per-user gift code redemption guard (id = {userId}_{code})."
+    },
+    "/referralChestClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/ReferralChestClaim" },
+      "description": "Atomic per-user referral chest claim guard (id = {userId}_{targetCount})."
+    },
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SitePublicSettings" },
+      "description": "Public site payment account config and transaction limits (admin writable)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin role documents."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit logs."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Mobile push and in-app notification logs scoped to user or broadcast."
+    }
+  }
+}
